@@ -1,23 +1,49 @@
+# ===============================
 # Python
+# ===============================
 __pycache__/
+*.pyc
 .ipynb_checkpoints/
-*.ipynb
 
-# Datasets & raw images (DO NOT UPLOAD)
+# ===============================
+# Virtual Environments
+# ===============================
+conda/
+venv/
+env/
+
+# ===============================
+# DATASETS (DO NOT PUSH)
+# ===============================
 dataset/
 mcc_raw/
 non_mcc_raw/
 HAM10000_images_part_1/
 HAM10000_images_part_2/
 metadata/
-
-# Large files
-*.zip
 *.csv
+hmnist_*
 
-# Images & outputs
-*.png
+# ===============================
+# MODELS & WEIGHTS (DO NOT PUSH)
+# ===============================
+*.h5
+*.keras
+*.weights.h5
+mcc_model_savedmodel/
+mcc_mobilenetv2_final/
+vit_model_savedmodel/
 
-# Logs
-*.log
+# ===============================
+# LOGS
+# ===============================
 training_log.csv
+vit_training_log.csv
+runtime.txt
+run.txt
+
+# ===============================
+# OS
+# ===============================
+.DS_Store
+Thumbs.db

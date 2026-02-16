@@ -1,0 +1,1184 @@
+cell 1:
+
+from google.colab import files
+uploaded = files.upload()
+
+
+
+cell 2:
+
+import zipfile
+
+with zipfile.ZipFile("mcc.zip", 'r') as zip_ref:
+    zip_ref.extractall("/content/mcc")
+
+
+
+cell 3:
+
+import kagglehub
+
+# Download latest version
+path = kagglehub.dataset_download("ismailpromus/skin-diseases-image-dataset")
+
+print("Path to dataset files:", path)
+
+
+
+cell 4:
+
+import kagglehub
+
+# Download latest version
+path = kagglehub.dataset_download("ismailpromus/skin-diseases-image-dataset")
+
+print("Path to dataset files:", path)
+
+
+
+cell 5:
+
+import os
+
+# Create folders if they don't exist
+os.makedirs('/content/non_mcc', exist_ok=True)
+os.makedirs('/content/normal_skin', exist_ok=True)
+
+
+
+cell 6:
+
+print("Input directory:", input_dir)
+print("Files found:", os.listdir(input_dir))
+
+
+
+
+cell 7:
+
+input_dir = "/content/mcc"
+
+
+
+cell 8:
+
+import os
+from PIL import Image
+from torchvision import transforms
+import torchvision.transforms.functional as TF
+
+# Set paths
+input_dir = "/content/mcc/mcc"
+output_dir = "/content/mcc_augmented"
+os.makedirs(output_dir, exist_ok=True)
+
+# Define augmentation pipeline
+augment = transforms.Compose([
+    transforms.RandomHorizontalFlip(p=0.5),
+    transforms.RandomRotation(degrees=15),
+    transforms.ColorJitter(brightness=0.2, contrast=0.2),
+    transforms.RandomAffine(degrees=0, translate=(0.1, 0.1)),
+    transforms.Resize((224, 224)),
+])
+
+# Loop through and create 10 augmentations per image
+counter = 0
+for filename in os.listdir(input_dir):
+    if filename.lower().endswith((".jpg", ".png", ".jpeg")):
+        image_path = os.path.join(input_dir, filename)
+        image = Image.open(image_path).convert("RGB")
+        for i in range(10):  # 10 augmented copies
+            aug_image = augment(image)
+            aug_image.save(os.path.join(output_dir, f"mcc_{counter}_{i}.jpg"))
+        counter += 1
+
+print(f"✅ Augmentation complete. Total images created: {counter * 10}")
+
+
+
+
+
+cell 9:
+import shutil
+
+# Define source paths (from KaggleHub downloads)
+non_mcc_src = "/kaggle/input/skin-diseases-image-dataset"
+normal_skin_src = "/root/.cache/kagglehub/datasets/ahdasdwdasd/our-normal-skin/versions/2"
+
+# Function to copy images from src to dst
+def copy_images(src, dst):
+    count = 0
+    for root, _, files in os.walk(src):
+        for file in files:
+            if file.lower().endswith(('.jpg', '.jpeg', '.png')):
+                shutil.copy(os.path.join(root, file), os.path.join(dst, file))
+                count += 1
+    return count
+
+# Copy images
+n1 = copy_images(non_mcc_src, '/content/non_mcc')
+n2 = copy_images(normal_skin_src, '/content/normal_skin')
+
+print(f"✅ Copied {n1} images to /content/non_mcc")
+print(f"✅ Copied {n2} images to /content/normal_skin")
+
+
+
+
+cell 10:
+target_base = "/content/dataset"
+
+
+
+cell 11:
+import os
+import shutil
+from sklearn.model_selection import train_test_split
+
+# Paths for each category
+categories = ["mcc", "non_mcc", "normal_skin"]
+base_input_path = "/content"
+base_output_path = "/content"
+
+# Helper function
+def split_and_copy(category):
+    src = os.path.join(base_input_path, category)
+    images = [f for f in os.listdir(src) if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+
+    if len(images) == 0:
+        print(f"⚠ No images found in {category}")
+        return
+
+    train_imgs, val_imgs = train_test_split(images, test_size=0.2, random_state=42)
+
+    for split, img_list in [("train", train_imgs), ("val", val_imgs)]:
+        dest = os.path.join(base_output_path, split, category)
+        os.makedirs(dest, exist_ok=True)
+        for img in img_list:
+            shutil.copy(os.path.join(src, img), os.path.join(dest, img))
+
+    print(f"✅ {category}: {len(train_imgs)} train, {len(val_imgs)} val")
+
+# Run for all categories
+for cat in categories:
+    split_and_copy(cat)
+
+print("\n Train/Test folder setup complete!")
+
+
+
+cell 12:
+
+import shutil
+import os
+
+src_folder = "/content/mcc_augmented"  # <- CHANGE THIS
+dst_folder = "/content/mcc"
+os.makedirs(dst_folder, exist_ok=True)
+
+count = 0
+for f in os.listdir(src_folder):
+    if f.lower().endswith(('.jpg', '.jpeg', '.png')):
+        shutil.copy(os.path.join(src_folder, f), os.path.join(dst_folder, f))
+        count += 1
+
+print(f"✅ Copied {count} MCC images to /content/mcc")
+
+
+
+cell 13:
+
+import tensorflow as tf
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from tensorflow.keras import layers, models
+import matplotlib.pyplot as plt
+
+# Image size and paths
+IMG_SIZE = (128, 128)
+BATCH_SIZE = 32
+train_path = "/content/train"
+val_path = "/content/val"
+
+# Data generators
+train_datagen = ImageDataGenerator(rescale=1./255)
+val_datagen   = ImageDataGenerator(rescale=1./255)
+
+train_generator = train_datagen.flow_from_directory(
+    train_path,
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode="categorical"
+)
+
+val_generator = val_datagen.flow_from_directory(
+    val_path,
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode="categorical"
+)
+
+# ✅ Define CNN Model
+model = models.Sequential([
+    layers.Conv2D(32, (3, 3), activation='relu', input_shape=(IMG_SIZE[0], IMG_SIZE[1], 3)),
+    layers.MaxPooling2D((2, 2)),
+
+    layers.Conv2D(64, (3, 3), activation='relu'),
+    layers.MaxPooling2D((2, 2)),
+
+    layers.Conv2D(128, (3, 3), activation='relu'),
+    layers.MaxPooling2D((2, 2)),
+
+    layers.Flatten(),
+    layers.Dense(128, activation='relu'),
+    layers.Dropout(0.3),
+    layers.Dense(3, activation='softmax')  # 3 classes
+])
+
+# Compile
+model.compile(optimizer='adam',
+              loss='categorical_crossentropy',
+              metrics=['accuracy'])
+
+# ✅ Train the model
+history = model.fit(
+    train_generator,
+    epochs=10,
+    validation_data=val_generator
+)
+
+
+
+cell 14:
+
+import cv2
+import numpy as np
+import os
+import matplotlib.pyplot as plt
+
+def stitch_images_from_folder(folder_path, grid_shape=(2, 2), image_size=(128, 128)):
+    images = []
+    for filename in sorted(os.listdir(folder_path)):
+        if filename.lower().endswith(('.png', '.jpg', '.jpeg')):
+            img_path = os.path.join(folder_path, filename)
+            img = cv2.imread(img_path)
+            img = cv2.resize(img, image_size)
+            images.append(img)
+        if len(images) == grid_shape[0] * grid_shape[1]:
+            break
+
+    if len(images) != grid_shape[0] * grid_shape[1]:
+        raise ValueError(f"Need exactly {grid_shape[0] * grid_shape[1]} images.")
+
+    rows = []
+    for i in range(0, len(images), grid_shape[1]):
+        row = np.hstack(images[i:i + grid_shape[1]])
+        rows.append(row)
+    stitched = np.vstack(rows)
+    return stitched
+
+# Example usage
+stitched = stitch_images_from_folder("/content/mcc_patches", grid_shape=(2, 2), image_size=(128, 128))
+plt.imshow(cv2.cvtColor(stitched, cv2.COLOR_BGR2RGB))
+plt.title("Stitched Skin Image (2x2 Grid)")
+plt.axis('off')
+plt.show()
+
+
+
+cell 15:
+
+def apply_lighting_correction_to_image(image):
+    # Convert to LAB color space
+    lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
+    l, a, b = cv2.split(lab)
+
+    # Apply CLAHE to the L-channel
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    cl = clahe.apply(l)
+
+    # Merge channels and convert back
+    corrected_lab = cv2.merge((cl, a, b))
+    corrected_bgr = cv2.cvtColor(corrected_lab, cv2.COLOR_LAB2BGR)
+
+    # Apply gamma correction
+    gamma = 1.2
+    invGamma = 1.0 / gamma
+    table = np.array([((i / 255.0) ** invGamma) * 255 for i in range(256)]).astype("uint8")
+    final_corrected = cv2.LUT(corrected_bgr, table)
+
+    return final_corrected
+
+# Apply correction to stitched image
+corrected_stitched = apply_lighting_correction_to_image(stitched)
+
+# Show before and after
+plt.figure(figsize=(10, 5))
+plt.subplot(1, 2, 1)
+plt.imshow(cv2.cvtColor(stitched, cv2.COLOR_BGR2RGB))
+plt.title("Original Stitched")
+
+plt.subplot(1, 2, 2)
+plt.imshow(cv2.cvtColor(corrected_stitched, cv2.COLOR_BGR2RGB))
+plt.title("Lighting Corrected")
+
+plt.tight_layout()
+plt.show()
+
+
+
+
+cell 16:
+
+def segment_lesion(image):
+    # Convert to grayscale
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+    # Apply Gaussian blur to reduce noise
+    blur = cv2.GaussianBlur(gray, (5, 5), 0)
+
+    # Threshold (Otsu's method)
+    _, thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+
+    # Morphological operations to clean up
+    kernel = np.ones((3, 3), np.uint8)
+    closing = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=2)
+
+    # Find contours
+    contours, _ = cv2.findContours(closing, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    # Draw the largest contour (likely lesion)
+    lesion_mask = np.zeros_like(gray)
+    if contours:
+        largest_contour = max(contours, key=cv2.contourArea)
+        cv2.drawContours(lesion_mask, [largest_contour], -1, 255, -1)
+
+    # Apply mask to original image
+    segmented = cv2.bitwise_and(image, image, mask=lesion_mask)
+
+    return segmented, lesion_mask
+
+# Apply segmentation
+segmented_lesion, lesion_mask = segment_lesion(corrected_stitched)
+
+# Show result
+plt.figure(figsize=(12, 4))
+plt.subplot(1, 3, 1)
+plt.imshow(cv2.cvtColor(corrected_stitched, cv2.COLOR_BGR2RGB))
+plt.title("Lighting Corrected")
+
+plt.subplot(1, 3, 2)
+plt.imshow(lesion_mask, cmap='gray')
+plt.title("Lesion Mask")
+
+plt.subplot(1, 3, 3)
+plt.imshow(cv2.cvtColor(segmented_lesion, cv2.COLOR_BGR2RGB))
+plt.title("Segmented Lesion")
+
+plt.tight_layout()
+plt.show()
+
+
+
+
+cell 17:
+def kmeans_lesion_segmentation(image, k=2):
+    Z = image.reshape((-1, 3))
+    Z = np.float32(Z)
+
+    # KMeans criteria and apply
+    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 10, 1.0)
+    _, label, center = cv2.kmeans(Z, k, None, criteria, 10, cv2.KMEANS_RANDOM_CENTERS)
+
+    center = np.uint8(center)
+    res = center[label.flatten()]
+    clustered_image = res.reshape((image.shape))
+
+    # Pick cluster with lowest average intensity
+    cluster_means = [np.mean(clustered_image[label.reshape(image.shape[:2]) == i]) for i in range(k)]
+    lesion_cluster = np.argmin(cluster_means)
+
+    mask = np.uint8(label.reshape(image.shape[:2]) == lesion_cluster) * 255
+    segmented = cv2.bitwise_and(image, image, mask=mask)
+
+    return segmented, mask
+
+# Try it
+seg_kmeans, mask_kmeans = kmeans_lesion_segmentation(corrected_stitched)
+plt.figure(figsize=(10, 4))
+plt.subplot(1, 2, 1)
+plt.imshow(mask_kmeans, cmap='gray')
+plt.title("K-means Lesion Mask")
+plt.subplot(1, 2, 2)
+plt.imshow(cv2.cvtColor(seg_kmeans, cv2.COLOR_BGR2RGB))
+plt.title("K-means Segmentation")
+plt.tight_layout()
+plt.show()
+
+
+
+
+cell 18:
+
+def adaptive_thresh_segmentation(image):
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    adaptive_mask = cv2.adaptiveThreshold(
+        gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY_INV, 11, 2)
+
+    kernel = np.ones((3, 3), np.uint8)
+    clean = cv2.morphologyEx(adaptive_mask, cv2.MORPH_CLOSE, kernel)
+
+    segmented = cv2.bitwise_and(image, image, mask=clean)
+    return segmented, clean
+
+seg_adapt, mask_adapt = adaptive_thresh_segmentation(corrected_stitched)
+plt.figure(figsize=(10, 4))
+plt.subplot(1, 2, 1)
+plt.imshow(mask_adapt, cmap='gray')
+plt.title("Adaptive Threshold Mask")
+plt.subplot(1, 2, 2)
+plt.imshow(cv2.cvtColor(seg_adapt, cv2.COLOR_BGR2RGB))
+plt.title("Adaptive Threshold Segment")
+plt.tight_layout()
+plt.show()
+
+
+
+
+cell 19:
+
+import cv2
+import numpy as np
+import os
+
+def generate_masks_for_mcc(folder_path):
+    os.makedirs(folder_path, exist_ok=True)
+    files = os.listdir(folder_path)
+    generated = 0
+
+    for file in files:
+        if file.endswith(".jpg") and file.startswith("mcc_"):
+            image_path = os.path.join(folder_path, file)
+            mask_name = file.replace(".jpg", ".png")
+            mask_path = os.path.join(folder_path, mask_name)
+
+            # Skip if mask already exists
+            if os.path.exists(mask_path):
+                continue
+
+            # Load and preprocess image
+            image = cv2.imread(image_path)
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+            # Apply adaptive thresholding
+            mask = cv2.adaptiveThreshold(gray, 255,
+                                         cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                         cv2.THRESH_BINARY_INV,
+                                         blockSize=31, C=10)
+
+            # Optional: remove noise (morphological opening)
+            kernel = np.ones((5, 5), np.uint8)
+            cleaned = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+
+            # Save mask
+            cv2.imwrite(mask_path, cleaned)
+            generated += 1
+
+    print(f"✅ Generated {generated} binary masks for MCC images.")
+
+# Run for your MCC train folder
+generate_masks_for_mcc("/content/train/mcc")
+
+
+
+cell 20:
+
+import cv2
+import numpy as np
+import os
+import pandas as pd
+
+def extract_features_with_masks(folder_path):
+    features_list = []
+
+    for file in os.listdir(folder_path):
+        if file.endswith(".jpg") and file.startswith("mcc_"):
+            image_path = os.path.join(folder_path, file)
+            mask_path = image_path.replace(".jpg", ".png")
+
+            image = cv2.imread(image_path)
+            mask = cv2.imread(mask_path, 0)
+
+            if image is None or mask is None:
+                print(f"Skipping: {file}")
+                continue
+
+            # Apply mask
+            masked_img = cv2.bitwise_and(image, image, mask=mask)
+
+            # Color channels
+            blue, green, red = cv2.split(masked_img)
+
+            # Extract features
+            feature_dict = {'filename': file}
+            feature_dict['area'] = int(np.count_nonzero(mask))
+
+            for name, channel in zip(['blue', 'green', 'red'], [blue, green, red]):
+                values = channel[mask == 255]
+                feature_dict[f'{name}_mean'] = float(np.mean(values)) if values.size > 0 else 0
+                feature_dict[f'{name}_std'] = float(np.std(values)) if values.size > 0 else 0
+
+            # Shape features
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            if contours:
+                c = max(contours, key=cv2.contourArea)
+                x, y, w, h = cv2.boundingRect(c)
+                feature_dict['bbox_width'] = w
+                feature_dict['bbox_height'] = h
+                feature_dict['aspect_ratio'] = round(w / h, 2) if h != 0 else 0
+                feature_dict['perimeter'] = float(cv2.arcLength(c, True))
+            else:
+                feature_dict.update({'bbox_width': 0, 'bbox_height': 0, 'aspect_ratio': 0, 'perimeter': 0})
+
+            features_list.append(feature_dict)
+
+    return features_list
+
+# Extract and convert to DataFrame
+features = extract_features_with_masks("/content/train/mcc")
+df = pd.DataFrame(features)
+
+# Show and save to CSV
+print(df.head())
+df.to_csv("mcc_features.csv", index=False)
+print("Features saved to mcc_features.csv")
+
+
+
+
+
+cell 21:
+
+
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import classification_report
+
+# 🔸 Step 1: Simulate a dataset (10 samples)
+data = {
+    'Area': [8000, 9500, 10000, 8700, 9200, 15000, 16000, 14000, 14500, 13800],
+    'Perimeter': [400, 420, 450, 410, 430, 500, 510, 495, 505, 490],
+    'Circularity': [0.70, 0.68, 0.72, 0.71, 0.69, 0.40, 0.35, 0.38, 0.42, 0.39],
+    'R': [90, 88, 91, 87, 89, 55, 52, 54, 53, 50],
+    'G': [85, 83, 86, 82, 84, 49, 47, 48, 46, 45],
+    'B': [80, 79, 81, 78, 77, 44, 42, 41, 43, 40],
+    'Contrast': [2.1, 2.3, 2.2, 2.4, 2.2, 4.8, 4.9, 5.0, 4.7, 4.6],
+    'Homogeneity': [0.92, 0.91, 0.93, 0.90, 0.92, 0.75, 0.72, 0.70, 0.74, 0.73],
+    'Label': [0, 0, 0, 0, 0, 1, 1, 1, 1, 1]  # 0 = benign, 1 = MCC
+}
+
+df = pd.DataFrame(data)
+
+# Step 2: Train/test split
+X = df.drop('Label', axis=1)
+y = df['Label']
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Step 3: Train classifier
+model = RandomForestClassifier(n_estimators=100, random_state=42)
+model.fit(X_train, y_train)
+
+# Step 4: Evaluate
+y_pred = model.predict(X_test)
+print("📊 Classification Report:")
+print(classification_report(y_test, y_pred, target_names=['Benign', 'MCC']))
+
+# Step 5: Predict on your lesion image features
+# Example feature vector (replace these with actual outputs from Step 6)
+your_features = [[9021.5, 450.7, 0.56, 91.2, 84.1, 78.9, 2.78, 0.91]]
+prediction = model.predict(your_features)[0]
+
+print("\n🔍 Your Lesion is Predicted as:")
+print("👉 Merkel Cell Carcinoma (MCC)" if prediction == 1 else "👉 Benign")
+
+
+
+
+
+cell 22:
+
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import classification_report, accuracy_score
+
+# Step 1: Load MCC features
+df = pd.read_csv("mcc_features.csv")
+
+# Step 2: Add label column (1 for MCC)
+df['label'] = 1  # All MCC for now
+
+# Step 3: Define features and labels
+X = df.drop(columns=['filename', 'label'])
+y = df['label']
+
+# Step 4: Train-test split
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Step 5: Train classifier (Random Forest)
+clf = RandomForestClassifier(n_estimators=100, random_state=42)
+clf.fit(X_train, y_train)
+
+# Step 6: Predict and evaluate
+y_pred = clf.predict(X_test)
+print("✅ Classification Report:")
+print(classification_report(y_test, y_pred))
+print("✅ Accuracy:", accuracy_score(y_test, y_pred))
+
+
+
+
+
+
+cell 23:
+
+import os
+
+folder_path = "/content/train/non_mcc"  # Change to normal_skin to check that
+extensions = set()
+
+for file in os.listdir(folder_path):
+    ext = os.path.splitext(file)[1]
+    extensions.add(ext)
+
+print("File extensions found:", extensions)
+
+
+
+
+
+cell 24:
+
+import os
+
+folder_path = "/content/train/mcc"  # Change to normal_skin to check that
+extensions = set()
+
+for file in os.listdir(folder_path):
+    ext = os.path.splitext(file)[1]
+    extensions.add(ext)
+
+print("File extensions found:", extensions)
+
+
+
+
+
+
+cell 25:
+
+import os
+
+folder_path = "/content/train/normal_skin"  # Change to normal_skin to check that
+extensions = set()
+
+for file in os.listdir(folder_path):
+    ext = os.path.splitext(file)[1]
+    extensions.add(ext)
+
+print("File extensions found:", extensions)
+
+
+
+
+cell 26:
+
+import os
+
+folder_path = '/content/train/non_mcc'
+files = os.listdir(folder_path)
+print("Total files found:", len(files))
+print("First 10 files:", files[:10])
+
+
+
+
+
+cell 27:
+
+import cv2
+
+img_path = '/content/train/non_mcc/' + files[0]
+img = cv2.imread(img_path)
+
+if img is None:
+    print("❌ Cannot read:", img_path)
+else:
+    print("✅ Image loaded successfully:", img.shape)
+
+
+
+
+cell 28:
+
+import os
+
+folder_path = '/content/train/normal_skin'
+files = os.listdir(folder_path)
+print("Total files found:", len(files))
+print("First 10 files:", files[:10])
+
+
+
+
+
+
+cell 29:
+
+import cv2
+
+img_path = '/content/train/normal_skin/' + files[0]
+img = cv2.imread(img_path)
+
+if img is None:
+    print("❌ Cannot read:", img_path)
+else:
+    print("✅ Image loaded successfully:", img.shape)
+
+
+
+
+cell 30:
+
+def generate_masks_for_folder(folder_path):
+    import cv2, numpy as np, os
+    os.makedirs(folder_path, exist_ok=True)
+    generated = 0
+    valid_extensions = ['.jpg', '.jpeg', '.png']
+
+    for file in os.listdir(folder_path):
+        ext = os.path.splitext(file)[1].lower()
+        if ext not in valid_extensions:
+            print(f"⛔ Skipping (not image): {file}")
+            continue
+
+        img_path = os.path.join(folder_path, file)
+        img = cv2.imread(img_path)
+
+        if img is None:
+            print(f"❌ Cannot read: {file}")
+            continue
+
+        print(f"✅ Processing: {file}")
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        mask = cv2.adaptiveThreshold(
+            gray, 255,
+            cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY_INV, 31, 10
+        )
+
+        cleaned = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        mask_path = os.path.join(folder_path, os.path.splitext(file)[0] + "_mask.png")
+        cv2.imwrite(mask_path, cleaned)
+        generated += 1
+
+    print(f"[DONE] ✅ Total masks generated in {folder_path}: {generated}")
+
+
+
+
+cell 31:
+
+generate_masks_for_folder('/content/train/non_mcc')
+generate_masks_for_folder('/content/train/normal_skin')
+
+
+
+
+cell 32:
+
+import os
+
+def rename_masks(folder_path):
+    for file in os.listdir(folder_path):
+        if file.endswith(".png") and "_mask" not in file:
+            base = os.path.splitext(file)[0]
+            old_path = os.path.join(folder_path, file)
+            new_path = os.path.join(folder_path, base + "_mask.png")
+            os.rename(old_path, new_path)
+    print(f"✅ Renamed masks in: {folder_path}")
+
+# Example usage
+rename_masks('/content/train/mcc')
+rename_masks('/content/train/non_mcc')
+rename_masks('/content/train/normal_skin')
+
+
+
+
+cell 33:
+
+import os
+import numpy as np
+import pandas as pd
+from skimage.io import imread
+from skimage.measure import label, regionprops
+from skimage.color import rgb2gray
+
+def extract_features(image_path, mask_path):
+    image = imread(image_path)
+
+    # Convert image to grayscale safely
+    if image.ndim == 2:
+        gray_image = image
+    elif image.ndim == 3 and image.shape[2] == 3:
+        gray_image = rgb2gray(image)
+    else:
+        print(f"⚠ Skipping unsupported image: {image_path}")
+        return None
+
+    mask = imread(mask_path, as_gray=True)
+    mask = (mask > 0).astype(np.uint8)
+
+    labeled = label(mask)
+    props = regionprops(labeled, intensity_image=gray_image)
+
+    if not props:
+        return None
+
+    p = props[0]
+    return {
+        "area": p.area,
+        "perimeter": p.perimeter,
+        "eccentricity": p.eccentricity,
+        "solidity": p.solidity,
+        "mean_intensity": p.mean_intensity,
+        "label": None
+    }
+
+def process_folder(folder_path, label_name):
+    data = []
+    for file in os.listdir(folder_path):
+        if not (file.endswith(".jpg") or file.endswith(".png")):
+            continue
+        if "_mask" in file:
+            continue
+
+        img_path = os.path.join(folder_path, file)
+        mask_path = os.path.join(folder_path, file.rsplit(".", 1)[0] + "_mask.png")
+
+        if not os.path.exists(mask_path):
+            print(f"⚠ Skipping (mask not found): {file}")
+            continue
+
+        features = extract_features(img_path, mask_path)
+        if features:
+            features["label"] = label_name
+            data.append(features)
+    return data
+
+# Folder paths
+mcc_path = '/content/train/mcc'
+non_mcc_path = '/content/train/non_mcc'
+normal_path = '/content/train/normal_skin'
+
+# Process all
+mcc_data = process_folder(mcc_path, 'mcc')
+non_mcc_data = process_folder(non_mcc_path, 'non_mcc')
+normal_data = process_folder(normal_path, 'normal_skin')
+
+# Combine and save
+all_data = mcc_data + non_mcc_data + normal_data
+df = pd.DataFrame(all_data)
+df.to_csv("skin_features_dataset.csv", index=False)
+
+print("✅ Features extracted and saved to 'skin_features_dataset.csv'")
+
+
+
+
+
+cell 34:
+
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import classification_report, confusion_matrix
+import seaborn as sns
+import matplotlib.pyplot as plt
+
+# Load feature dataset
+df = pd.read_csv('skin_features_dataset.csv')
+
+# Drop rows with missing values (just in case)
+df.dropna(inplace=True)
+
+# Split into features and labels
+X = df.drop(columns=['label'])
+y = df['label']
+
+# Encode labels as numbers
+label_map = {'mcc': 0, 'non_mcc': 1, 'normal_skin': 2}
+y_encoded = y.map(label_map)
+
+# Split into training and test sets
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y_encoded, test_size=0.2, random_state=42, stratify=y_encoded
+)
+
+# Train a Random Forest classifier
+model = RandomForestClassifier(n_estimators=100, random_state=42)
+model.fit(X_train, y_train)
+
+# Predict
+y_pred = model.predict(X_test)
+
+# Evaluation
+print("🎯 Classification Report:")
+print(classification_report(y_test, y_pred, target_names=label_map.keys()))
+
+# Confusion matrix
+cm = confusion_matrix(y_test, y_pred)
+sns.heatmap(cm, annot=True, fmt='d', xticklabels=label_map.keys(), yticklabels=label_map.keys())
+plt.xlabel('Predicted')
+plt.ylabel('True')
+plt.title('Confusion Matrix')
+plt.show()
+
+
+
+
+cell 35:
+
+from pyngrok import ngrok
+
+# Replace YOUR_AUTH_TOKEN with your real token
+ngrok.set_auth_token("30BpkRPh3RdMswSVKNEbjcGwVJa_7Gbf59hte6tQNsu6Vm9MA")
+
+
+
+cell 36:
+
+!pip install streamlit opencv-python-headless reportlab Pillow pyngrok
+
+
+
+
+cell 37:
+
+ngrok.set_auth_token("30BpkRPh3RdMswSVKNEbjcGwVJa_7Gbf59hte6tQNsu6Vm9MA")
+
+
+
+
+cell 38:
+
+code = '''
+import streamlit as st
+import numpy as np
+import cv2
+from PIL import Image
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import letter
+import os
+import datetime
+
+# Set page config
+st.set_page_config(page_title="Merkel Cell Diagnosis", layout="centered")
+
+# App title
+st.title("🔬 Merkel Cell Carcinoma Diagnostic App")
+
+# Upload image
+uploaded_file = st.file_uploader("Upload a skin image", type=["jpg", "jpeg", "png"])
+
+if uploaded_file is not None:
+    image = Image.open(uploaded_file)
+    st.image(image, caption="🖼 Uploaded Skin Image", use_column_width=True)
+
+    # Convert to OpenCV format
+    image_np = np.array(image)
+    image_bgr = cv2.cvtColor(image_np, cv2.COLOR_RGB2BGR)
+
+    # Preprocessing
+    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+    blur = cv2.GaussianBlur(gray, (5, 5), 0)
+    _, thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    lesion_area = 0
+    lesion_perimeter = 0
+    circularity = 0
+
+    if contours:
+        c = max(contours, key=cv2.contourArea)
+        lesion_area = cv2.contourArea(c)
+        lesion_perimeter = cv2.arcLength(c, True)
+        if lesion_perimeter != 0:
+            circularity = (4 * np.pi * lesion_area) / (lesion_perimeter ** 2)
+
+    # Simulate MCC prediction (Replace with model later)
+    mcc_prob = round(min(100, (lesion_area / 30000) * 100), 2)
+    benign_prob = round(100 - mcc_prob, 2)
+    risk_level = "High" if mcc_prob > 70 else "Moderate" if mcc_prob > 40 else "Low"
+
+    # MCC Information
+    st.subheader("📘 About Merkel Cell Carcinoma")
+    st.markdown("""
+    Merkel Cell Carcinoma (MCC) is a rare but aggressive form of skin cancer that often appears as painless,
+    flesh-colored or bluish-red nodules. Early diagnosis and clinical attention are critical.
+    """)
+
+    # Show Features
+    st.subheader("📊 Extracted Image Features")
+    st.markdown(f"- 🟤 *Lesion Area*: {lesion_area:.2f} px")
+    st.markdown(f"- 🔵 *Perimeter*: {lesion_perimeter:.2f} px")
+    st.markdown(f"- ⚪ *Circularity*: {circularity:.2f}")
+
+    # Show Prediction Scores
+    st.subheader("🧠 MCC Prediction Scores")
+    st.markdown(f"- 🧬 *Merkel Cell Carcinoma*: {mcc_prob}%")
+    st.markdown(f"- 🌿 *Benign Lesion*: {benign_prob}%")
+    st.markdown(f"- ⚠ *Risk Level*: {risk_level}")
+
+    # Diagnosis advice
+    st.subheader("📋 Diagnosis Interpretation")
+    if mcc_prob > 50:
+        st.markdown("The lesion exhibits signs suggestive of *Merkel Cell Carcinoma*. "
+                    "Clinical biopsy and immediate dermatologic follow-up is strongly recommended.")
+    else:
+        st.markdown("No significant features of Merkel Cell Carcinoma detected. "
+                    "Continue monitoring or consult a doctor if symptoms persist.")
+
+    # PDF Generator
+    if st.button("📄 Generate Detailed Medical PDF Report"):
+        now = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        pdf_path = f"MCC_Diagnosis_Report_{now}.pdf"
+        c = canvas.Canvas(pdf_path, pagesize=letter)
+
+        text = c.beginText(40, 750)
+        text.setFont("Helvetica-Bold", 16)
+        text.textLine("Merkel Cell Carcinoma Diagnostic Report")
+        text.setFont("Helvetica", 12)
+        text.textLine("")
+
+        text.textLine("About MCC:")
+        text.textLine("Merkel Cell Carcinoma is a rare but aggressive form of skin cancer.")
+        text.textLine("It may present as firm, painless nodules on sun-exposed areas.")
+        text.textLine("")
+
+        text.textLine("Extracted Image Features:")
+        text.textLine(f"Lesion Area: {lesion_area:.2f} px")
+        text.textLine(f"Lesion Perimeter: {lesion_perimeter:.2f} px")
+        text.textLine(f"Lesion Circularity: {circularity:.2f}")
+        text.textLine("")
+
+        text.textLine("Predicted Scores:")
+        text.textLine(f"Merkel Cell Carcinoma Probability: {mcc_prob}%")
+        text.textLine(f"Benign Lesion Probability: {benign_prob}%")
+        text.textLine(f"Risk Level: {risk_level}")
+        text.textLine("")
+
+        text.textLine("Diagnosis Interpretation:")
+        if mcc_prob > 50:
+            text.textLine("The lesion exhibits signs suggestive of Merkel Cell Carcinoma.")
+            text.textLine("Clinical biopsy and immediate dermatologic follow-up is strongly recommended.")
+        else:
+            text.textLine("No strong indication of Merkel Cell Carcinoma.")
+            text.textLine("Routine check-ups are advised.")
+
+        text.textLine("")
+        text.textLine("Follow-Up Suggestions:")
+        text.textLine("■ Schedule a biopsy with a certified dermatologist immediately.")
+        text.textLine("■ Avoid sun exposure and monitor lesion growth weekly.")
+
+        c.drawText(text)
+        c.showPage()
+        c.save()
+
+        with open(pdf_path, "rb") as f:
+            st.download_button(
+                label="📥 Download Medical Report",
+                data=f,
+                file_name=pdf_path,
+                mime="application/pdf"
+            )
+'''
+with open("app.py", "w") as f:
+    f.write(code)
+
+
+
+
+
+cell 39:
+
+from pyngrok import ngrok
+import time
+import os
+
+os.system("streamlit run app.py &")
+time.sleep(10)
+public_url = ngrok.connect(8501)
+
+
+
+dataset/
+├── train/
+│   ├── mcc/
+│   └── non_mcc/
+└── val/
+    ├── mcc/
+    └── non_mcc/
+
+
+
+print("🔗 Public URL:", public_url)
+
+
+
+
+
+datasets location:
+
+D:\projects\proj 4\HAM10000_images_part_1: 5000 images
+
+D:\projects\proj 4\HAM10000_images_part_2: 5015 images
+
+D:\projects\proj 4\HAM10000_metadata.excel: 10015 row name list data with coulmns(lesion_id, image_id, dx, dx_type, age, sex, localization)
+
+D:\projects\proj 4\hmnist_8_8_L: 10015 row each pixel0000 - pixel0063(column) pixels list datya with label column
+
+D:\projects\proj 4\hmnist_8_8_RGB: 10015 row each pixel0000 - pixel0191(column) pixesl data with label column
+
+D:\projects\proj 4\hmnist_28_28_L: 10015 row each pixel0000 - pixel0783(column) pixels data with label column
+
+
+D:\projects\proj 4\hmnist_28_28_RGB: 10015 row each pixel0000 - pixel2351(column) pixel with label column
+
+
+
+
+D:\projects\proj 4\metadata\
+└── HAM10000_metadata.excel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
