@@ -1,5 +1,5 @@
 # ===============================
-# Python
+# Python cache
 # ===============================
 __pycache__/
 *.pyc
@@ -21,25 +21,19 @@ non_mcc_raw/
 HAM10000_images_part_1/
 HAM10000_images_part_2/
 metadata/
-*.csv
 hmnist_*
+*.csv
 
 # ===============================
-# MODELS & WEIGHTS (DO NOT PUSH)
+# NOTE:
+# Models ARE ALLOWED for Streamlit hosting
 # ===============================
-*.h5
-*.keras
-*.weights.h5
-mcc_model_savedmodel/
-mcc_mobilenetv2_final/
-vit_model_savedmodel/
 
 # ===============================
-# LOGS
+# Logs / Runtime
 # ===============================
 training_log.csv
 vit_training_log.csv
-runtime.txt
 run.txt
 
 # ===============================
